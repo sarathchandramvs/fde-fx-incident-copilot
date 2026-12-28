@@ -14,3 +14,9 @@ services:
         value: /tmp/audit_checkpoints.db
       - key: AUDIT_LOG_PATH
         value: /tmp/audit_log.jsonl
+      - key: AUTONOMY_MODE
+        value: policy_auto
+      - key: MAX_DEBATE_ROUNDS
+        value: "2"
+      - key: AUTO_NOTIONAL_LIMIT_USD
+        value: "1000000"

@@ -16,7 +16,7 @@ _STATUS_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 _STATUS_TTL_SECONDS = 300
 
 SLA_POLICIES = {
-    "SEV-1": "Critical: FX drift >= 150 bps OR major/critical outage. Lead approval within 15 min.",
+    "SEV-1": "Critical: FX drift >= 150 bps OR major/critical outage. Lead response within 15 min.",
     "SEV-2": "High: FX drift >= 50 bps OR minor degradation. On-call triage within 60 min.",
     "SEV-3": "Low: FX drift < 50 bps and operational upstream. Log only; no page required.",
 }
@@ -112,7 +112,7 @@ def create_github_issue(
     labels: list[str] | None = None,
     event_id: str = "",
 ) -> dict[str, Any]:
-    """Post an approved incident ticket to GitHub REST API, or dry-run locally."""
+    """Post an incident ticket to GitHub REST API, or dry-run locally with idempotency."""
     idempotency_key = f"{event_id}:github_issue" if event_id else ""
     existing = _find_existing_audit(idempotency_key)
     if existing is not None:
@@ -121,9 +121,7 @@ def create_github_issue(
     token = os.getenv("GITHUB_TOKEN", "").strip()
     repo = os.getenv("GITHUB_REPO", "").strip()
     payload = {"title": title[:240], "body": body, "labels": labels or ["incident", "fx-break"]}
-    meta: dict[str, Any] = {}
-    if event_id:
-        meta = {"event_id": event_id, "idempotency_key": idempotency_key}
+    meta = {"event_id": event_id, "idempotency_key": idempotency_key} if event_id else {}
 
     if not token or not repo or "YOUR_GITHUB_USERNAME" in repo or "your-username" in repo:
         result = {**meta, "mode": "dry_run", "target": "github_issue", "payload": payload}
@@ -154,7 +152,7 @@ def create_github_issue(
 
 
 def send_discord_alert(content: str, event_id: str = "") -> dict[str, Any]:
-    """Send an approved one-way alert to Discord webhook (<= 2000 chars), or dry-run locally."""
+    """Send a one-way alert to Discord webhook (<= 2000 chars), or dry-run locally."""
     idempotency_key = f"{event_id}:discord_webhook" if event_id else ""
     existing = _find_existing_audit(idempotency_key)
     if existing is not None:
@@ -162,9 +160,7 @@ def send_discord_alert(content: str, event_id: str = "") -> dict[str, Any]:
 
     webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
     trimmed = content[:1990]
-    meta: dict[str, Any] = {}
-    if event_id:
-        meta = {"event_id": event_id, "idempotency_key": idempotency_key}
+    meta = {"event_id": event_id, "idempotency_key": idempotency_key} if event_id else {}
 
     if not webhook:
         result = {
