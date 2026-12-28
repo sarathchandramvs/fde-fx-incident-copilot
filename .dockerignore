@@ -1,0 +1,17 @@
+.git/
+.github/
+.venv/
+.env
+tests/
+notebooks/
+__pycache__/
+*.pyc
+*.db
+*.sqlite
+*.sqlite3
+.coverage
+.pytest_cache/
+.ruff_cache/
+audit_log.jsonl
+.DS_Store
+.vscode/

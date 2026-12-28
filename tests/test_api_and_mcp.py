@@ -1,0 +1,79 @@
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+import agent
+import app as app_module
+import mcp_server
+
+
+def test_home_and_health_endpoints():
+    client = TestClient(app_module.app)
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "FDE FX Break" in home.text
+
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+
+
+def test_fastapi_triage_approve_and_audit(monkeypatch):
+    monkeypatch.setattr(app_module, "_graph", agent.build_graph())
+    client = TestClient(app_module.app)
+
+    fake_fx = {
+        "date": "2026-12-26",
+        "base": "USD",
+        "quote": "INR",
+        "rate_str": "84.50",
+        "provider": "blend",
+    }
+    fake_status = {
+        "indicator": "none",
+        "description": "All Systems Operational",
+        "degraded_components": [],
+    }
+
+    with (
+        patch("agent.fetch_fx_rate", return_value=fake_fx),
+        patch("agent.fetch_github_status", return_value=fake_status),
+        patch("llm_gateway.OpenAI", side_effect=RuntimeError("offline")),
+    ):
+        start = client.post(
+            "/triage",
+            json={"event_id": "FX-API-1", "base": "USD", "quote": "INR", "booked_rate": "82.00"},
+        )
+        assert start.status_code == 200
+        assert start.json()["status"] == "awaiting_approval"
+
+        approve = client.post(
+            "/approve/FX-API-1",
+            json={"approved": True, "reviewer": "demo-user", "note": "API test"},
+        )
+        assert approve.status_code == 200
+        assert approve.json()["result"]["github"]["mode"] == "dry_run"
+
+        audit = client.get("/audit")
+        assert audit.status_code == 200
+        assert len(audit.json()) == 2
+
+        missing = client.post("/approve/DOES-NOT-EXIST", json={"approved": True})
+        assert missing.status_code == 404
+
+
+def test_mcp_tool_functions():
+    fake_fx = {
+        "date": "2026-12-26",
+        "base": "USD",
+        "quote": "INR",
+        "rate_str": "84.50",
+        "provider": "blend",
+    }
+    with patch("mcp_server.fetch_fx_rate", return_value=fake_fx):
+        res = mcp_server.get_fx_break_check("USD", "INR", "82.00")
+    assert res["drift_bps"] == "304.88"
+
+    policy = mcp_server.get_sla_policy("sev-1")
+    assert "Critical" in policy["policy"]
+    assert "Unknown" in mcp_server.get_sla_policy("SEV-9")["policy"]

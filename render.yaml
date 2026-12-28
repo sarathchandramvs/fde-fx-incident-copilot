@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: fde-fx-incident-copilot
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: LANGGRAPH_STRICT_MSGPACK
+        value: "true"
+      - key: CHECKPOINT_DB_PATH
+        value: /tmp/audit_checkpoints.db
+      - key: AUDIT_LOG_PATH
+        value: /tmp/audit_log.jsonl

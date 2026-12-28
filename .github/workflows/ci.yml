@@ -1,0 +1,54 @@
+name: CI & AI Evals
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-test-evals:
+    runs-on: ubuntu-latest
+    env:
+      LANGGRAPH_STRICT_MSGPACK: "true"
+      OPENAI_API_KEY: ""
+      GROQ_API_KEY: ""
+      GEMINI_API_KEY: ""
+      OPENROUTER_API_KEY: ""
+      GITHUB_TOKEN: ""
+      DISCORD_WEBHOOK_URL: ""
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Lint with Ruff
+        run: ruff check .
+
+      - name: Run pytest unit tests and prompt-injection evals
+        run: python -m pytest -v --cov=. --cov-report=term-missing
+
+      - name: Publish CI summary
+        if: always()
+        run: |
+          {
+            echo "### FDE FX Break Copilot - CI & Security Evals"
+            echo "- Linter: \`ruff check .\`"
+            echo "- Tests: connectors, LangGraph HITL gates, prompt-injection evals, FastAPI & MCP"
+            echo "- Mode: Offline mocked HTTP (zero API spend)"
+          } >> "$GITHUB_STEP_SUMMARY"
