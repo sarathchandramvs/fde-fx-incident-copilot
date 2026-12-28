@@ -181,6 +181,12 @@ def health() -> dict[str, str]:
 @app.post("/triage")
 def start_triage(event: BreakEvent) -> dict[str, Any]:
     cfg = {"configurable": {"thread_id": event.event_id}}
+    existing = get_graph().get_state(cfg)
+    if existing.values:
+        raise HTTPException(
+            status_code=409,
+            detail=f"event_id '{event.event_id}' already exists; use a new event_id.",
+        )
     res = get_graph().invoke(event.model_dump(), cfg)
     if "__interrupt__" in res:
         return {
@@ -197,6 +203,8 @@ def approve_triage(thread_id: str, decision: ApprovalDecision) -> dict[str, Any]
     state = get_graph().get_state(cfg)
     if not state.values:
         raise HTTPException(status_code=404, detail="Unknown thread_id")
+    if not state.next:
+        raise HTTPException(status_code=409, detail="Thread already completed; cannot re-dispatch")
     res = get_graph().invoke(Command(resume=decision.model_dump()), cfg)
     return {"status": "dispatched", "thread_id": thread_id, "result": res.get("dispatch_result")}
 

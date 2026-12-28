@@ -1,6 +1,7 @@
 import json
 import os
 import time
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -22,9 +23,25 @@ SLA_POLICIES = {
 
 
 def append_audit(record: dict[str, Any]) -> None:
-    entry = {**record, "logged_at_epoch": round(time.time(), 3)}
+    entry = {
+        **record,
+        "logged_at_epoch": round(time.time(), 3),
+        "logged_at_utc": datetime.now(timezone.utc).isoformat(),
+    }
     with AUDIT_LOG_PATH.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
+
+
+def _find_existing_audit(idempotency_key: str) -> dict[str, Any] | None:
+    if not idempotency_key or not AUDIT_LOG_PATH.exists():
+        return None
+    for line in AUDIT_LOG_PATH.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        row = json.loads(line)
+        if row.get("idempotency_key") == idempotency_key:
+            return row
+    return None
 
 
 def fetch_fx_rate(base: str, quote: str, provider: str | None = None) -> dict[str, Any]:
@@ -89,14 +106,27 @@ def calculate_fx_drift(live_rate_str: str, booked_rate_str: str) -> dict[str, st
     }
 
 
-def create_github_issue(title: str, body: str, labels: list[str] | None = None) -> dict[str, Any]:
+def create_github_issue(
+    title: str,
+    body: str,
+    labels: list[str] | None = None,
+    event_id: str = "",
+) -> dict[str, Any]:
     """Post an approved incident ticket to GitHub REST API, or dry-run locally."""
+    idempotency_key = f"{event_id}:github_issue" if event_id else ""
+    existing = _find_existing_audit(idempotency_key)
+    if existing is not None:
+        return {**existing, "deduplicated": True}
+
     token = os.getenv("GITHUB_TOKEN", "").strip()
     repo = os.getenv("GITHUB_REPO", "").strip()
     payload = {"title": title[:240], "body": body, "labels": labels or ["incident", "fx-break"]}
+    meta: dict[str, Any] = {}
+    if event_id:
+        meta = {"event_id": event_id, "idempotency_key": idempotency_key}
 
     if not token or not repo or "YOUR_GITHUB_USERNAME" in repo or "your-username" in repo:
-        result = {"mode": "dry_run", "target": "github_issue", "payload": payload}
+        result = {**meta, "mode": "dry_run", "target": "github_issue", "payload": payload}
         append_audit(result)
         return result
 
@@ -113,6 +143,7 @@ def create_github_issue(title: str, body: str, labels: list[str] | None = None) 
         data = resp.json()
 
     result = {
+        **meta,
         "mode": "live",
         "target": "github_issue",
         "issue_number": data.get("number"),
@@ -122,13 +153,26 @@ def create_github_issue(title: str, body: str, labels: list[str] | None = None) 
     return result
 
 
-def send_discord_alert(content: str) -> dict[str, Any]:
+def send_discord_alert(content: str, event_id: str = "") -> dict[str, Any]:
     """Send an approved one-way alert to Discord webhook (<= 2000 chars), or dry-run locally."""
+    idempotency_key = f"{event_id}:discord_webhook" if event_id else ""
+    existing = _find_existing_audit(idempotency_key)
+    if existing is not None:
+        return {**existing, "deduplicated": True}
+
     webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
     trimmed = content[:1990]
+    meta: dict[str, Any] = {}
+    if event_id:
+        meta = {"event_id": event_id, "idempotency_key": idempotency_key}
 
     if not webhook:
-        result = {"mode": "dry_run", "target": "discord_webhook", "content_preview": trimmed[:200]}
+        result = {
+            **meta,
+            "mode": "dry_run",
+            "target": "discord_webhook",
+            "content_preview": trimmed[:200],
+        }
         append_audit(result)
         return result
 
@@ -136,6 +180,6 @@ def send_discord_alert(content: str) -> dict[str, Any]:
         resp = client.post(webhook, json={"content": trimmed})
         resp.raise_for_status()
 
-    result = {"mode": "live", "target": "discord_webhook", "status_code": resp.status_code}
+    result = {**meta, "mode": "live", "target": "discord_webhook", "status_code": resp.status_code}
     append_audit(result)
     return result

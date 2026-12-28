@@ -154,9 +154,11 @@ def dispatch_node(state: TriageState) -> TriageState:
     issue_res = create_github_issue(
         title=state["draft_title"],
         body=f"{state['draft_body']}\n\n**Approved by:** `{state['reviewer']}` ({state['review_note']})",
+        event_id=state["event_id"],
     )
     alert_res = send_discord_alert(
-        f"**{state['draft_title']}**\nApproved by `{state['reviewer']}`\n{state['triage_brief']}"
+        f"**{state['draft_title']}**\nApproved by `{state['reviewer']}`\n{state['triage_brief']}",
+        event_id=state["event_id"],
     )
     return {"dispatch_result": {"github": issue_res, "discord": alert_res}}
 
