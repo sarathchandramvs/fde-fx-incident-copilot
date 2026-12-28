@@ -2,7 +2,7 @@
 
 ![CI & AI Evals](https://github.com/sarathchandramvs/fde-fx-incident-copilot/actions/workflows/ci.yml/badge.svg?branch=main)
 
-**Live Demo:** YOUR_DEMO_URL *(note: free-tier container typically takes 30-60s to wake on first visit)*
+**Live Demo:** https://fde-fx-incident-copilot.onrender.com *(note: free-tier container typically takes 30-60s to wake on first visit)*
 
 Real-time Forward Deployed Engineering (FDE) reference project demonstrating deterministic FX drift triage, LangGraph human-in-the-loop (HITL) approvals, MCP SDK v2 tooling, prompt-injection defenses, and automated offline evals in CI.
 
