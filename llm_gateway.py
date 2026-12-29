@@ -96,21 +96,13 @@ def _provider_chain() -> list[dict[str, str]]:
         entry = {
             "name": "openai",
             "api_key": os.environ["OPENAI_API_KEY"],
-            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            "model": os.getenv("OPENAI_MODEL", "gpt-6-luna"),
         }
         base_url = os.getenv("OPENAI_BASE_URL", "").strip()
         if base_url:
             entry["base_url"] = base_url
         chain.append(entry)
 
-    chain.append(
-        {
-            "name": "ollama",
-            "base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
-            "api_key": "ollama",
-            "model": os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b"),
-        }
-    )
     if os.getenv("GROQ_API_KEY"):
         chain.append(
             {
@@ -141,7 +133,34 @@ def _provider_chain() -> list[dict[str, str]]:
                 ),
             }
         )
+    ollama_entry = {
+        "name": "ollama",
+        "base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
+        "api_key": "ollama",
+        "model": os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b"),
+    }
+    if os.getenv("PREFER_OLLAMA", "false").lower() in ("1", "true", "yes"):
+        chain.insert(0, ollama_entry)
+    else:
+        chain.append(ollama_entry)
     return chain
+
+
+def _build_completion_kwargs(
+    provider: dict[str, str],
+    messages: list[dict[str, str]],
+    temperature: float,
+) -> dict[str, Any]:
+    req: dict[str, Any] = {"model": provider["model"], "messages": messages}
+    name = provider["name"]
+    model = provider["model"]
+    if name == "openai" and model.startswith("gpt-6"):
+        if model.startswith(("gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra")):
+            req["reasoning_effort"] = "none"
+            req["temperature"] = temperature
+    elif name != "google_ai_studio":
+        req["temperature"] = temperature
+    return req
 
 
 def _provider_chain_for_role(role: str) -> list[dict[str, str]]:
@@ -180,14 +199,15 @@ def generate_triage_brief(facts: dict[str, Any]) -> dict[str, Any]:
                 kwargs["base_url"] = provider["base_url"]
 
             client = OpenAI(**kwargs)
-            resp = client.chat.completions.create(
-                model=provider["model"],
-                temperature=0.1,
-                messages=[
+            req = _build_completion_kwargs(
+                provider,
+                [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
+                temperature=0.1,
             )
+            resp = client.chat.completions.create(**req)
             text = (resp.choices[0].message.content or "").strip()
             violations = validate_triage_brief(text, facts)
             if not violations:
@@ -501,14 +521,16 @@ def run_debate_turn(
                 kwargs["base_url"] = provider["base_url"]
 
             client = OpenAI(**kwargs)
-            resp = client.chat.completions.create(
-                model=provider["model"],
-                temperature=0.2 if role in ("analyst", "challenger") else 0.0,
-                messages=[
+            temp = 0.2 if role in ("analyst", "challenger") else 0.0
+            req = _build_completion_kwargs(
+                provider,
+                [
                     {"role": "system", "content": role_prompts[role]},
                     {"role": "user", "content": user_prompt},
                 ],
+                temperature=temp,
             )
+            resp = client.chat.completions.create(**req)
             raw = (resp.choices[0].message.content or "").strip()
             parsed = _extract_json_object(raw)
             violations = _validate_debate_output(role, parsed)
